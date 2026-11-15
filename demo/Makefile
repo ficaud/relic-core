@@ -100,6 +100,8 @@ QR_DECODE_WASM_FLAGS = \
 # backed here by ZXing-cpp via src/qrcode/zxing/qr_decode_zxing.cpp.
 RELIC_QR_DECODE_DIR = ../src/qrcode
 ZXING_DIR = ../external/zxing-cpp/core/src
+# WriteBarcode.cpp is writer-only (unused by the QR reader). Since v3.2.0 it
+# calls ZXing::ToSVG() from BitMatrixIO.cpp, which is not in this reader subset.
 QR_DECODE_SRC = src/qr_decode_wasm.c \
 	$(RELIC_QR_DECODE_DIR)/zxing/qr_decode_zxing.cpp \
 	$(ZXING_DIR)/Barcode.cpp \
@@ -115,7 +117,6 @@ QR_DECODE_SRC = src/qr_decode_wasm.c \
 	$(ZXING_DIR)/ReadBarcode.cpp \
 	$(ZXING_DIR)/ReedSolomon.cpp \
 	$(ZXING_DIR)/Utf.cpp \
-	$(ZXING_DIR)/WriteBarcode.cpp \
 	$(ZXING_DIR)/ZXingCpp.cpp \
 	$(ZXING_DIR)/BitArray.cpp \
 	$(ZXING_DIR)/HRI.cpp \

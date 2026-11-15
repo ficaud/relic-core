@@ -220,7 +220,8 @@ add_executable(qr_decode_zxing_test
     ${ZXING_DIR}/ReadBarcode.cpp
     ${ZXING_DIR}/ReedSolomon.cpp
     ${ZXING_DIR}/Utf.cpp
-    ${ZXING_DIR}/WriteBarcode.cpp
+    # WriteBarcode.cpp is writer-only (unused by the QR reader). Since v3.2.0
+    # it calls ZXing::ToSVG() from BitMatrixIO.cpp, which we do not compile.
     ${ZXING_DIR}/ZXingCpp.cpp
     ${ZXING_DIR}/BitArray.cpp
     ${ZXING_DIR}/HRI.cpp
