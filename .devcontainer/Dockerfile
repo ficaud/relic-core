@@ -5,11 +5,16 @@
 #   Zephyr SDK (xtensa-esp32s3 toolchain), west, esptool,
 #   Emscripten SDK (WASM demo), clang-format, clangd.
 #
-# Personal developer tools (nvim, lazygit, opencode, zsh, Oh My Zsh, ...)
-# are intentionally NOT installed here; they live in a private overlay
-# repository and are baked into a personal image built on top of this one.
-
-FROM ubuntu:24.04
+# The base image is the published devbox image: zsh + Oh My Zsh, tmux,
+# nvim/LazyVim, lazygit, opencode, rg/fd/fzf, `onstart` and
+# `devbox-agent-relay`, with the personal configs baked in. This layer only
+# adds the Zephyr/ESP32 toolchain and the packages missing from the image.
+#
+# The devbox image is configurable (same pattern as OvalBot): set
+# DEVBOX_BASE_IMAGE in .env.devbox and launch through ./scripts/devbox-up.sh.
+# Without it, the default below is used (also the CI/default-build value).
+ARG DEVBOX_BASE_IMAGE=ghcr.io/busymoood/docker-ide:dev-jfi
+FROM ${DEVBOX_BASE_IMAGE}
 
 LABEL description="Zephyr RTOS dev environment for ESP32-S3-DevKitC-1"
 
@@ -18,9 +23,16 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
 ENV TZ=UTC
 
+# The devbox image defaults to USER dev; switch to root for the toolchain
+# installation below (the entrypoint drops privileges at runtime).
+USER root
+
 # ------------------------------------------------------------------
 # 1. System dependencies
 # ------------------------------------------------------------------
+# Only the packages missing from the devbox image: it already ships
+# build-essential, git, curl, wget, zsh, sudo, socat, openssh-client, make and
+# xz-utils.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     cmake \
     ninja-build \
@@ -28,9 +40,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ccache \
     dfu-util \
     device-tree-compiler \
-    make \
     file \
-    xz-utils \
     python3 \
     python3-dev \
     python3-pip \
@@ -38,15 +48,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-tk \
     python3-wheel \
     python3-venv \
-    gcc \
-    g++ \
     gcovr \
-    git \
-    wget \
-    curl \
-    lsb-release \
-    sudo \
-    unzip \
     clang-format \
     clangd \
     libmagic1 \
@@ -182,34 +184,15 @@ RUN echo "Cloning Zephyr RTOS ${ZEPHYR_VERSION}..." \
 # 6. Environment setup
 # ------------------------------------------------------------------
 ENV ZEPHYR_TOOLCHAIN_VARIANT=zephyr
-# Zephyr RTOS was pre-downloaded into the image at /opt/zephyr (v4.5.0).
-ENV ZEPHYR_BASE=/opt/zephyr
 
 # ------------------------------------------------------------------
-# 7. Non-root user
+# 7. Runtime user
 # ------------------------------------------------------------------
-ARG USERNAME=devuser
-ARG USER_UID=1000
-ARG USER_GID=1000
+# Keep the devbox image's `dev` user (UID 1000) and its baked configs.
+ENV USERNAME=dev
+RUN git config --system --add safe.directory '*'
 
-# Create group first, then user, then assign sudo.
-# The base image (ubuntu:24.04) already ships a user/group named "ubuntu" with
-# UID/GID 1000. Remove it first so "devuser" is the unique UID/GID 1000 owner:
-# otherwise getpwuid(1000) resolves to "ubuntu" (it comes first in /etc/passwd)
-# and the runtime user gets HOME=/home/ubuntu instead of /home/devuser, which
-# breaks the personal overlay (zsh/oh-my-zsh, nvim, gitconfig live in /home/devuser).
-RUN userdel ubuntu 2>/dev/null || true; \
-    groupdel ubuntu 2>/dev/null || true; \
-    groupadd --gid "${USER_GID}" "${USERNAME}" 2>/dev/null || true; \
-    useradd --uid "${USER_UID}" --gid "${USER_GID}" -m "${USERNAME}"; \
-    echo "${USERNAME} ALL=(root) NOPASSWD:ALL" > /etc/sudoers.d/"${USERNAME}" && \
-    chmod 0440 /etc/sudoers.d/"${USERNAME}" && \
-    # Safety net: ALL sudo-group members get passwordless sudo. This handles
-    # cases where the devcontainer runtime creates a different user at runtime
-    # with the same UID as USERNAME due to overrideCommand bypassing the
-    # entrypoint.
-    echo "%sudo ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/sudogroup-nopasswd && \
-    chmod 0440 /etc/sudoers.d/sudogroup-nopasswd
+LABEL devcontainer.metadata='[{"remoteUser":"dev"}]'
 
 # Entrypoint — adjusts UID/GID at runtime for volume-mounted workspaces.
 # Must run as root so it can call usermod/groupmod/chown, then

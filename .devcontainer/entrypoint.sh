@@ -9,11 +9,11 @@
 # mcr.microsoft.com/devcontainers/base).
 #
 # Personal developer tooling (nvim, zsh, gitconfig, ...) is intentionally NOT
-# handled here; it lives in a private overlay image built on top of this one.
+# handled here; it lives in the base devbox image.
 
 set -eu
 
-USERNAME="${USERNAME:-devuser}"
+USERNAME="${USERNAME:-dev}"
 USER_UID="${USER_UID:-1000}"
 USER_GID="${USER_GID:-1000}"
 WORKSPACE="${WORKSPACE:-/workspaces/relic-core}"
@@ -36,9 +36,8 @@ fi
 
 # ---- (Re)create the user with the detected IDs -------------------------
 if [ "$MOUNT_GID" -ne "$(id -g "$USERNAME" 2>/dev/null || echo 0)" ]; then
-    # Ensure the group exists first: the base image may have shipped a
-    # conflicting GID (e.g. "ubuntu" with GID 1000) that made the Dockerfile's
-    # groupadd fail silently, leaving "devuser" without a group.
+    # Ensure the group exists first: the base image may ship a conflicting GID
+    # that would leave the runtime user without a group.
     getent group "$USERNAME" >/dev/null 2>&1 || groupadd "$USERNAME" 2>/dev/null || true
     groupadd --gid "$MOUNT_GID" "$USERNAME" 2>/dev/null || \
         groupmod -o -g "$MOUNT_GID" "$USERNAME" 2>/dev/null || true
@@ -52,10 +51,10 @@ fi
 chown -R "$MOUNT_UID:$MOUNT_GID" "/home/$USERNAME" 2>/dev/null || true
 
 # ---- Ensure the effective user has passwordless sudo -------------------
-# The container runtime may rename the user (e.g. "ubuntu" vs "devuser")
-# depending on the environment.  We grant NOPASSWD to whichever user
-# ends up owning the workspace UID, so sudo works regardless of the
-# username.
+# The container runtime may resolve a different effective user (for example
+# when the workspace UID already belongs to another account). We grant
+# NOPASSWD to whichever user ends up owning the workspace UID, so sudo works
+# regardless of the username.
 EFFECTIVE_USER="$(getent passwd "$MOUNT_UID" | cut -d: -f1)"
 if [ -n "$EFFECTIVE_USER" ] && [ "$EFFECTIVE_USER" != "$USERNAME" ]; then
     echo "$EFFECTIVE_USER ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/$EFFECTIVE_USER"
@@ -68,6 +67,17 @@ fi
 if ! grep -qs "^${USERNAME}" /etc/sudoers.d/"${USERNAME}" 2>/dev/null; then
     echo "$USERNAME ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/$USERNAME"
     chmod 440 "/etc/sudoers.d/$USERNAME"
+fi
+
+# ---- Forward the host SSH agent (devbox helper) ------------------------
+# Runs on every container start, `docker start` included: the devcontainers
+# CLI does not replay postStartCommand on an existing container, which used to
+# leave /tmp/ssh-agent.sock absent (Bitwarden agent unreachable). Gated on
+# SSH_AUTH_SOCK so CI `docker run` (no agent forwarded) stays quiet, and never
+# fatal: a locked Bitwarden only warns, the helper arms its own retry.
+if [ -n "${SSH_AUTH_SOCK:-}" ] && command -v devbox-agent-relay >/dev/null 2>&1; then
+    sudo -E -H -u "$USERNAME" "$(command -v devbox-agent-relay)" start \
+        || echo "[entrypoint] SSH agent relay unavailable (run: devbox-agent-relay doctor)" >&2
 fi
 
 # ---- Fix ownership of Zephyr SDK (installed as root) -------------------

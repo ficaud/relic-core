@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# scripts/devbox-up.sh — start the dev container.
+#
+# The devcontainers CLI does not read .env files for Dockerfile-based dev
+# containers: it substitutes ${localEnv:VAR} from the shell environment. This
+# wrapper sources .env.devbox (gitignored) when present and exports its
+# variables before calling `devcontainer up`:
+#   - DEVBOX_BASE_IMAGE : devbox image the Dockerfile builds on (default below)
+#   - DEVBOX_SSH_AUTH_SOCK : SSH agent socket inside the container
+#   - DEVBOX_SSH_RELAY_TARGET : optional host relay target
+#   - RELIC_HOST_UID / RELIC_HOST_GID : host UID/GID (macOS Docker Desktop)
+# Without .env.devbox the pinned default below applies. Launch through this
+# wrapper (bare `devcontainer up` only has the untagged devcontainer.json
+# default and would use :latest).
+#
+# Usage: ./scripts/devbox-up.sh [devcontainer up args]
+#   e.g. ./scripts/devbox-up.sh --remove-existing-container
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [[ -f .env.devbox ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  . ./.env.devbox
+  set +a
+fi
+
+# Devbox base image: updates lazygit/nvim/configs when a new image is pulled
+# and the container is recreated. Keep in sync with .devcontainer/Dockerfile.
+: "${DEVBOX_BASE_IMAGE:=ghcr.io/busymoood/docker-ide:dev-jfi}"
+export DEVBOX_BASE_IMAGE
+
+exec devcontainer up --workspace-folder . "$@"

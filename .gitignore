@@ -57,6 +57,7 @@ venv/
 
 ### Sensitive
 .env
+.env.devbox
 public.pem
 
 ### Code coverage (gcov / gcovr)
@@ -76,4 +77,3 @@ tests/Testing/Temporary
 /demo/scripts
 /.private/
 /.ignore
-/my-env/

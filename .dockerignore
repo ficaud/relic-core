@@ -11,8 +11,8 @@
 .gitignore
 .github
 
-# Personal overlay (separate private repo, not part of the minimal image)
-my-env/
+# Local dev-container settings (never part of an image build)
+.env.devbox
 
 # Build artifacts
 build/
