@@ -257,29 +257,40 @@ ctest --test-dir build/tests --verbose      # verbose
 
 ## Dev Environment & Tools
 
-- **Dev container**: `.devcontainer/` ships a **minimal**, build-only image
-  (Zephyr SDK at `/opt/zephyr-sdk`, `ZEPHYR_BASE=/workspaces/relic-core/zephyr`).
-  `devcontainer up --workspace-folder .` /
-  `devcontainer exec --workspace-folder . bash`. Personal developer tools
-  (nvim, lazygit, zsh + Oh-My-Zsh, opencode, ...) are **not** baked into the
-  image; they come from the git-ignored `my-env/` directory (a private overlay
-  repo) driven by `my-env/relic-up.sh` / `my-env/relic-down.sh` (see
-  `doc/commands.md`).
-- **Overlay replaces the base config**: `relic-up.sh` starts the container with
-  `devcontainer up --override-config my-env/devcontainer.override.json`, and
-  `--override-config` **replaces** (does not merge) `.devcontainer/devcontainer.json`.
-  The override must therefore replicate every base setting it relies on
-  (`overrideCommand: false`, `remoteUser: devuser`, `updateRemoteUserUID: false`,
-  `postCreateCommand`, the Zephyr `containerEnv`, and the `8000` port). Dropping
-  any of these silently changes runtime behaviour (e.g. no `entrypoint.sh`, so
-  the container runs as root and no `west update` runs).
-- **SSH agent + UID on macOS**: the overlay forwards the host SSH agent with
-  `runArgs: ["--privileged", "-v", "${localEnv:SSH_AUTH_SOCK}:/tmp/ssh-agent.socket"]`
-  and `SSH_AUTH_SOCK=/tmp/ssh-agent.socket`. Docker Desktop checks socket access
-  against the host UID, and the workspace mount reports `root:root`, so
-  `relic-up.sh` exports `RELIC_HOST_UID/GID` and `entrypoint.sh` uses them to
-  align the container user's UID/GID with the host (else `ssh-add -l` fails with
-  "Permission denied").
+- **Dev container**: `.devcontainer/Dockerfile` starts from the published
+  devbox image (`ARG DEVBOX_BASE_IMAGE=ghcr.io/busymoood/docker-ide:dev-jfi`,
+  overridable through `.env.devbox`): its terminal tools (nvim/LazyVim,
+  lazygit, zsh + Oh My Zsh, opencode, tmux, rg/fd/fzf), `onstart` and
+  `devbox-agent-relay` plus baked configs are available. The Dockerfile only
+  adds the Zephyr toolchain (`/opt/zephyr-sdk`,
+  `ZEPHYR_BASE=/workspaces/relic-core/zephyr`) and the packages missing from
+  the image. There is no overlay and no config repository to clone at startup.
+  Use `./scripts/devbox-up.sh` (not bare `devcontainer up`), then
+  `devcontainer exec --workspace-folder . zsh` (see `doc/commands.md`). The
+  runtime user is the image's `dev` (no rename).
+- **Env wrapper / base image**: the devcontainers CLI substitutes
+  `${localEnv:VAR}` from the shell, not from `.env` files. `scripts/devbox-up.sh`
+  sources `.env.devbox` (template: `.env.devbox.example`) before
+  `devcontainer up`; it exports `DEVBOX_BASE_IMAGE` (default
+  `ghcr.io/busymoood/docker-ide:dev-jfi`, same as the Dockerfile ARG),
+  `DEVBOX_SSH_AUTH_SOCK`, `DEVBOX_SSH_RELAY_TARGET` and `RELIC_HOST_UID/GID`
+  when set. A bare `devcontainer up` only has the untagged (`:latest`)
+  devcontainer.json default. Updating lazygit/NeoVim/configs = pull the new
+  devbox image then `./scripts/devbox-up.sh --remove-existing-container`.
+- **Ports**: `appPort` is what the `devcontainer up` CLI publishes (equivalent to
+  `docker -p`); `forwardPorts` is for editor clients (VS Code). Keep both for 8000.
+- **SSH agent + UID on macOS**: `containerEnv.SSH_AUTH_SOCK` plus
+  `devbox-agent-relay` (direct socket mount on native Docker, TCP relay on
+  Docker Desktop via `host.docker.internal:4242`, override with
+  `DEVBOX_SSH_RELAY_TARGET`). `entrypoint.sh` starts the relay on **every**
+  container start (`docker start` included, gated on `SSH_AUTH_SOCK` so CI
+  `docker run` stays quiet) and the guarded `postStartCommand`
+  (`devbox-agent-relay start; onstart --no-shell`) replays it idempotently.
+  The entrypoint also aligns the container user's UID/GID with the host; on
+  macOS, export `RELIC_HOST_UID`/`RELIC_HOST_GID` before the *first*
+  `./scripts/devbox-up.sh` (containerEnv is frozen at creation), otherwise
+  `ssh-add -l` fails with "Permission denied". Diagnose with
+  `devbox-agent-relay doctor`.
 - **Environment awareness**: the agent must determine whether it is running
   inside the dev container (e.g. `ZEPHYR_BASE` points to
   `/workspaces/relic-core/zephyr`, `/opt/zephyr-sdk` exists, `west`/`cmake` are
@@ -332,9 +343,8 @@ ctest --test-dir build/tests --verbose      # verbose
   the `dram1_0_seg` headroom in `zephyr.map` after every Zephyr update — the
   margin was ~24 KB as of v4.5.0.
 - **Nested west repos + dubious ownership**: west clones repos at arbitrary
-  depths under the workspace (`zephyr/`, `bootloader/mcuboot/`, `modules/…`,
-  `my-env/`). On macOS Docker Desktop the workspace mount reports `root:root`,
-  so git rejects every repo as "dubious ownership". The personal
-  `my-env/Dockerfile` therefore marks **all** repos safe
-  (`git config --system --add safe.directory '*'`) — a single top-level entry
-  (`/workspaces/relic-core`) is not enough.
+  depths under the workspace (`zephyr/`, `bootloader/mcuboot/`, `modules/…`).
+  On macOS Docker Desktop the workspace mount reports `root:root`, so git
+  rejects every repo as "dubious ownership". `.devcontainer/Dockerfile` marks
+  **all** repos safe (`git config --system --add safe.directory '*'`) — a single
+  top-level entry (`/workspaces/relic-core`) is not enough.

@@ -4,28 +4,43 @@
     "dockerfile": "Dockerfile",
     "context": "..",
     "args": {
-      "USERNAME": "devuser",
-      "USER_UID": "1000",
-      "USER_GID": "1000"
+      // Untagged devbox image: the CLI truncates ${localEnv:VAR:default} at the ':'.
+      // scripts/devbox-up.sh exports the full value; otherwise it falls back to :latest.
+      "DEVBOX_BASE_IMAGE": "${localEnv:DEVBOX_BASE_IMAGE:ghcr.io/busymoood/docker-ide}"
     }
   },
   "containerEnv": {
     "ZEPHYR_TOOLCHAIN_VARIANT": "zephyr",
     "ZEPHYR_SDK_INSTALL_DIR": "/opt/zephyr-sdk",
-    "ZEPHYR_BASE": "/workspaces/relic-core/zephyr"
+    "ZEPHYR_BASE": "/workspaces/relic-core/zephyr",
+    // Host SSH agent: direct (native Docker) or relayed (Docker Desktop).
+    "SSH_AUTH_SOCK": "${localEnv:DEVBOX_SSH_AUTH_SOCK:/tmp/ssh-agent.sock}",
+    // Relay TCP target (default host.docker.internal:4242 in the relay):
+    // left empty because the CLI truncates values containing ':'.
+    "DEVBOX_SSH_RELAY_TARGET": "${localEnv:DEVBOX_SSH_RELAY_TARGET:}",
+    // Host UID/GID (macOS: workspace mounted as root:root); export before `devcontainer up`.
+    "RELIC_HOST_UID": "${localEnv:RELIC_HOST_UID:}",
+    "RELIC_HOST_GID": "${localEnv:RELIC_HOST_GID:}"
   },
   "postCreateCommand": "sudo -n chown -R \"$(whoami):$(id -g)\" /workspaces/relic-core /opt/zephyr-sdk 2>/dev/null || true; cd /workspaces/relic-core && if [ -d .west ]; then west update; else mkdir -p .west && printf '[manifest]\\npath = .\\nfile = west.yml\\n\\n[zephyr]\\nbase = zephyr\\n' > .west/config && env -u ZEPHYR_BASE west update; fi && bash tools/download-blobs.sh",
   "overrideCommand": false,
   "updateRemoteUserUID": false,
-  "remoteUser": "devuser",
+  "remoteUser": "dev",
   "runArgs": [
     "--privileged"
   ],
+  "mounts": [
+    // Tool state, kept across container recreations.
+    "source=relic-devbox-local,target=/home/dev/.local,type=volume"
+  ],
+  // 8000 = web demo; appPort for the CLI, forwardPorts for VS Code.
   "appPort": [8000],
   "forwardPorts": [8000],
   "portsAttributes": {
     "8000": {
       "label": "Relic Core Demo"
     }
-  }
+  },
+  // Idempotent safety net (the entrypoint already does this bootstrap).
+  "postStartCommand": "if command -v devbox-agent-relay >/dev/null 2>&1; then devbox-agent-relay start; fi; if command -v onstart >/dev/null 2>&1; then onstart --no-shell; fi"
 }
