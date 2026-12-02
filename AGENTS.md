@@ -274,7 +274,8 @@ ctest --test-dir build/tests --verbose      # verbose
   `devcontainer up`; it exports `DEVBOX_BASE_IMAGE` (default
   `ghcr.io/busymoood/docker-ide:dev-jfi`, same as the Dockerfile ARG),
   `DEVBOX_SSH_AUTH_SOCK`, `DEVBOX_SSH_RELAY_TARGET` and `RELIC_HOST_UID/GID`
-  when set. A bare `devcontainer up` only has the untagged (`:latest`)
+  (the latter default to the host `id -u`/`id -g` when unset). A bare
+  `devcontainer up` only has the untagged (`:latest`)
   devcontainer.json default. Updating lazygit/NeoVim/configs = pull the new
   devbox image then `./scripts/devbox-up.sh --remove-existing-container`.
 - **Ports**: `appPort` is what the `devcontainer up` CLI publishes (equivalent to
@@ -289,8 +290,11 @@ ctest --test-dir build/tests --verbose      # verbose
   The entrypoint also aligns the container user's UID/GID with the host; on
   macOS, export `RELIC_HOST_UID`/`RELIC_HOST_GID` before the *first*
   `./scripts/devbox-up.sh` (containerEnv is frozen at creation), otherwise
-  `ssh-add -l` fails with "Permission denied". Diagnose with
-  `devbox-agent-relay doctor`.
+  `ssh-add -l` fails with "Permission denied" and the root-owned bind mount
+  makes the entrypoint alias `dev` to UID 0 (root shell). `devbox-up.sh`
+  defaults them to `id -u`/`id -g` and the entrypoint refuses to map `dev` to
+  UID 0, so both are only needed for a bare `devcontainer up`/VS Code.
+  Diagnose with `devbox-agent-relay doctor`.
 - **Environment awareness**: the agent must determine whether it is running
   inside the dev container (e.g. `ZEPHYR_BASE` points to
   `/workspaces/relic-core/zephyr`, `/opt/zephyr-sdk` exists, `west`/`cmake` are
