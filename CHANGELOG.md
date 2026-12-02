@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.4] - 2026-12-02
+
+### added
+- `.devcontainer` : build from the published devbox image `ghcr.io/busymoood/docker-ide:dev-jfi`
+- `.devcontainer/Dockerfile` : `ARG DEVBOX_BASE_IMAGE` (default `dev-jfi`) so a personal devbox image can be selected from `.env.devbox` without editing the Dockerfile
+
+### fixed
+- `zxing` : update to version with the v3.2.0
+
 ## [1.7.3] - 2026-10-31
 
 ### added
