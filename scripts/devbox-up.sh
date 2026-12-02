@@ -31,4 +31,13 @@ fi
 : "${DEVBOX_BASE_IMAGE:=ghcr.io/busymoood/docker-ide:dev-jfi}"
 export DEVBOX_BASE_IMAGE
 
+# Host UID/GID: the entrypoint uses them to align the container `dev` user with
+# the workspace owner. Docker Desktop (macOS) reports the bind mount as
+# root:1000, so leaving them empty aliased `dev` to UID 0 (root shell). Default
+# them to the current host user; they are frozen in containerEnv at creation,
+# so a change requires `--remove-existing-container`.
+: "${RELIC_HOST_UID:=$(id -u)}"
+: "${RELIC_HOST_GID:=$(id -g)}"
+export RELIC_HOST_UID RELIC_HOST_GID
+
 exec devcontainer up --workspace-folder . "$@"

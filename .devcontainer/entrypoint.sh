@@ -34,6 +34,22 @@ else
     MOUNT_GID="$USER_GID"
 fi
 
+# ---- Never alias the runtime user to root ------------------------------
+# Docker Desktop (macOS) reports the workspace bind mount as root:1000 when
+# RELIC_HOST_UID/RELIC_HOST_GID are not supplied. Running
+# `usermod -o -u 0 dev` would then make `dev` a second name for UID 0: every
+# exec (including `remoteUser: dev`) lands on an interactive root shell, and
+# `$HOME` is owned by nobody. Fall back to the image's UID/GID and warn
+# instead; the postCreateCommand still chowns the workspace.
+if [ "$MOUNT_UID" -eq 0 ] 2>/dev/null; then
+    echo "[entrypoint] workspace is owned by root: keeping UID ${USER_UID} for ${USERNAME}." >&2
+    echo "[entrypoint] set RELIC_HOST_UID/RELIC_HOST_GID (e.g. in .env.devbox) and recreate the container." >&2
+    MOUNT_UID="$USER_UID"
+fi
+if [ "$MOUNT_GID" -eq 0 ] 2>/dev/null; then
+    MOUNT_GID="$USER_GID"
+fi
+
 # ---- (Re)create the user with the detected IDs -------------------------
 if [ "$MOUNT_GID" -ne "$(id -g "$USERNAME" 2>/dev/null || echo 0)" ]; then
     # Ensure the group exists first: the base image may ship a conflicting GID
