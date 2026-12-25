@@ -14,7 +14,7 @@ are preserved.
 The recommended development environment is the dev container in `.devcontainer/`.
 It starts from the published devbox image
 `ghcr.io/busymoood/docker-ide:latest` and adds the firmware toolchain on top: Zephyr SDK 1.0.1
-(ESP32 + ESP32-S3), Zephyr v4.5.0, Emscripten, west, esptool,
+(ESP32 + ESP32-S3), Zephyr v4.5.1, Emscripten, west, esptool,
 clangd/clang-format and the Python build tooling.
 
 The devbox image is configurable: `cp .env.devbox.example .env.devbox` then set

@@ -16,7 +16,7 @@ manifest:
   projects:
     - name: zephyr
       remote: zephyrproject
-      revision: v4.5.0
+      revision: v4.5.1
       west-commands: scripts/west-commands.yml
       import:
         name-allowlist:
