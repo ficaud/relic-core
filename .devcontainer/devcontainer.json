@@ -9,6 +9,15 @@
       "DEVBOX_BASE_IMAGE": "${localEnv:DEVBOX_BASE_IMAGE:ghcr.io/busymoood/docker-ide}"
     }
   },
+  // Ensure the shared Busyport profile directory exists before Docker mounts it,
+  // and create a local .ai.env from the template on first launch.
+  "initializeCommand": [
+    "sh",
+    "-c",
+    "set -e; mkdir -p \"$HOME/.config/busyport\"; if [ ! -e \"$1/.ai.env\" ]; then umask 077; cp -n \"$1/.ai.env.example\" \"$1/.ai.env\"; fi",
+    "sh",
+    "${localWorkspaceFolder}"
+  ],
   "containerEnv": {
     "ZEPHYR_TOOLCHAIN_VARIANT": "zephyr",
     "ZEPHYR_SDK_INSTALL_DIR": "/opt/zephyr-sdk",
@@ -27,11 +36,16 @@
   "updateRemoteUserUID": false,
   "remoteUser": "dev",
   "runArgs": [
-    "--privileged"
+    "--privileged",
+    // Optional AI provider keys for AIChat/OpenCode (.ai.env is gitignored).
+    "--env-file",
+    "${localWorkspaceFolder}/.ai.env"
   ],
   "mounts": [
     // Tool state, kept across container recreations.
-    "source=relic-devbox-local,target=/home/dev/.local,type=volume"
+    "source=relic-devbox-local,target=/home/dev/.local,type=volume",
+    // Shared Busyport Git identity and SSH signing profile (read-only).
+    "source=${localEnv:HOME}/.config/busyport,target=/home/dev/.config/busyport,type=bind,readonly"
   ],
   // 8000 = web demo; appPort for the CLI, forwardPorts for VS Code.
   "appPort": [8000],

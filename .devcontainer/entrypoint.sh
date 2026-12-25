@@ -96,6 +96,15 @@ if [ -n "${SSH_AUTH_SOCK:-}" ] && command -v devbox-agent-relay >/dev/null 2>&1;
         || echo "[entrypoint] SSH agent relay unavailable (run: devbox-agent-relay doctor)" >&2
 fi
 
+# ---- Run the devbox bootstrap (Git profile, editor defaults, tool state) -
+# The devcontainer CLI normally runs this via postStartCommand, but some
+# entrypoints skip lifecycle hooks; run it here (idempotent) so onstart always
+# applies the mounted Busyport Git identity and its ~/.gitconfig link.
+if command -v onstart >/dev/null 2>&1; then
+    sudo -E -H -u "$USERNAME" "$(command -v onstart)" --no-shell \
+        || echo "[entrypoint] onstart failed" >&2
+fi
+
 # ---- Fix ownership of Zephyr SDK (installed as root) -------------------
 if [ -d "$ZEPHYR_SDK_INSTALL_DIR" ]; then
     chown -R "$MOUNT_UID:$MOUNT_GID" "$ZEPHYR_SDK_INSTALL_DIR" 2>/dev/null || true

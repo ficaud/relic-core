@@ -278,6 +278,13 @@ ctest --test-dir build/tests --verbose      # verbose
   `devcontainer up` only has the untagged (`:latest`)
   devcontainer.json default. Updating lazygit/NeoVim/configs = pull the new
   devbox image then `./scripts/devbox-up.sh --remove-existing-container`.
+- **AI provider keys**: optional, in a git-ignored `.ai.env` at the repo root
+  (template: `.ai.env.example`, also excluded from the Docker build).
+  `devcontainer.json`'s `initializeCommand` creates it from the template (mode
+  600) on first launch and `runArgs` passes it with `docker --env-file`
+  (`AICHAT_MODEL` is not needed; the baked AIChat config defaults to
+  `deepseek:deepseek-flash`). Editing `.ai.env` requires recreating the
+  container to reload the variables.
 - **Ports**: `appPort` is what the `devcontainer up` CLI publishes (equivalent to
   `docker -p`); `forwardPorts` is for editor clients (VS Code). Keep both for 8000.
 - **SSH agent + UID on macOS**: `containerEnv.SSH_AUTH_SOCK` plus

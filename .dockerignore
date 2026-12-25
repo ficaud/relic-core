@@ -13,6 +13,7 @@
 
 # Local dev-container settings (never part of an image build)
 .env.devbox
+.ai.env
 
 # Build artifacts
 build/

@@ -20,6 +20,18 @@ clangd/clang-format and the Python build tooling.
 The devbox image is configurable: `cp .env.devbox.example .env.devbox` then set
 `DEVBOX_BASE_IMAGE` to point at another tag/digest.
 
+Optional AI provider API keys (AIChat, OpenCode, editor integrations) are read
+from a git-ignored `.ai.env` at the repository root. It is created from
+`.ai.env.example` (mode `600`) on first launch and passed to the container with
+`docker --env-file`:
+
+```bash
+cp .ai.env.example .ai.env && chmod 600 .ai.env
+# Uncomment the provider line (e.g. DEEPSEEK_API_KEY) and set your key.
+$EDITOR .ai.env
+./scripts/devbox-up.sh --remove-existing-container   # reload after editing
+```
+
 ### Prerequisites
 
 - Docker (Docker Desktop, or Docker Engine + the Compose plugin).

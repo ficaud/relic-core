@@ -58,6 +58,7 @@ venv/
 ### Sensitive
 .env
 .env.devbox
+.ai.env
 public.pem
 
 ### Code coverage (gcov / gcovr)
