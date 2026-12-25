@@ -13,7 +13,7 @@
 # The devbox image is configurable (same pattern as OvalBot): set
 # DEVBOX_BASE_IMAGE in .env.devbox and launch through ./scripts/devbox-up.sh.
 # Without it, the default below is used (also the CI/default-build value).
-ARG DEVBOX_BASE_IMAGE=ghcr.io/busymoood/docker-ide:dev-jfi
+ARG DEVBOX_BASE_IMAGE=ghcr.io/busymoood/docker-ide:latest
 FROM ${DEVBOX_BASE_IMAGE}
 
 LABEL description="Zephyr RTOS dev environment for ESP32-S3-DevKitC-1"

@@ -13,8 +13,9 @@
 # wrapper (bare `devcontainer up` only has the untagged devcontainer.json
 # default and would use :latest).
 #
-# Usage: ./scripts/devbox-up.sh [devcontainer up args]
+# Usage: ./scripts/devbox-up.sh [--pull-base] [devcontainer up args]
 #   e.g. ./scripts/devbox-up.sh --remove-existing-container
+#        ./scripts/devbox-up.sh --pull-base --remove-existing-container
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -40,4 +41,18 @@ export DEVBOX_BASE_IMAGE
 : "${RELIC_HOST_GID:=$(id -g)}"
 export RELIC_HOST_UID RELIC_HOST_GID
 
-exec devcontainer up --workspace-folder . "$@"
+PULL_BASE=0
+ARGS=()
+for arg in "$@"; do
+  if [[ "$arg" == "--pull-base" ]]; then
+    PULL_BASE=1
+  else
+    ARGS+=("$arg")
+  fi
+done
+
+if [[ "$PULL_BASE" -eq 1 ]]; then
+  docker pull "$DEVBOX_BASE_IMAGE"
+fi
+
+exec devcontainer up --workspace-folder . ${ARGS[@]+"${ARGS[@]}"}
