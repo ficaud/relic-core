@@ -16,6 +16,11 @@
 #   make test                     build + run native unit tests
 #   make flash-jtag               flash ESP32-S3 via remote OpenOCD (RPi)
 #   make wasm                     build the WASM demo
+#   make dev-up          start/reuse the dev container (host)
+#   make dev-shell       open a zsh inside the dev container
+#   make dev-rebuild     recreate the container (--remove-existing-container)
+#   make dev-update      pull the base image and recreate the container
+#   make dev-down        stop the dev container
 #   make clean                    remove all build-* directories
 
 # Board selection: esp32s3 | wroom | xiao
@@ -50,8 +55,14 @@ else
 $(error Unknown BOARD "$(BOARD)"; expected esp32s3, wroom or xiao)
 endif
 
+# Devcontainer CLI wrapper (host-side commands, see doc/commands.md).
+DEVCONTAINER := devcontainer
+DEVCONTAINER_EXEC := $(DEVCONTAINER) exec --workspace-folder .
+
 .PHONY: help build pristine _build _pristine test flash-jtag wasm clean \
-	build-esp32s3 build-wroom build-xiao
+	build-esp32s3 build-wroom build-xiao \
+	dev-up dev-shell dev-rebuild dev-update \
+	dev-down dev-doctor
 
 help:
 	@echo "Relic Core development tasks"
@@ -62,6 +73,12 @@ help:
 	@echo "  make test                               build + run native unit tests"
 	@echo "  make flash-jtag                         flash ESP32-S3 via remote OpenOCD"
 	@echo "  make wasm                               build the WASM demo"
+	@echo "  make dev-up                             start/reuse the dev container (host)"
+	@echo "  make dev-shell                          open a zsh inside the dev container"
+	@echo "  make dev-rebuild                        recreate the container (--remove-existing-container)"
+	@echo "  make dev-update                         pull the base image and recreate the container"
+	@echo "  make dev-down                           stop the dev container"
+	@echo "  make dev-doctor                         report SSH agent relay status"
 	@echo "  make clean                              remove all build-* dirs"
 
 build: _build
@@ -95,6 +112,25 @@ flash-jtag:
 
 wasm:
 	$(MAKE) -C demo
+
+dev-up:
+	./scripts/devbox-up.sh
+
+dev-shell:
+	$(DEVCONTAINER_EXEC) zsh
+
+dev-rebuild:
+	./scripts/devbox-up.sh --remove-existing-container
+
+dev-update:
+	./scripts/devbox-up.sh --pull-base --remove-existing-container
+
+dev-down:
+	$(DEVCONTAINER) down --workspace-folder . 2>/dev/null || \
+		docker stop "$$(docker ps -q --filter label=devcontainer.local_folder=\"$$(pwd)\")"
+
+dev-doctor:
+	$(DEVCONTAINER_EXEC) devbox-agent-relay doctor
 
 clean:
 	rm -rf build-*/
