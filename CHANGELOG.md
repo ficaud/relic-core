@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.6] - 2026-12-25
+
+### Added
+
+- Add devcontainer helper targets to start, shell into, rebuild, update, stop, and diagnose the dev container, with help output and Makefile header documentation. (4764177)
+- Add a git-ignored `.ai.env` file created from a template with mode `600` on first launch and passed to the container via `docker --env-file`. (bf7e9e0)
+- Mount the Busyport profile directory read-only and ensure it exists. (bf7e9e0)
+- Run an idempotent onstart bootstrap in the devcontainer entrypoint. (bf7e9e0)
+- Add a `--pull-base` flag to `devbox-up.sh`. (bf7e9e0)
+- Document AI provider keys in `AGENTS.md` and `DEVCONTAINER.md`. (bf7e9e0)
+
+### Changed
+
+- Bump the access-point HTML asset version to v1.7.6. (0a3487d)
+- Update the zxing-cpp submodule fork to v3.2.2, disable Unicode support in `Version.h`, and update the README version. (a2dab25)
+- Bump Zephyr RTOS to v4.5.1. (0cda5ab)
+- Default `DEVBOX_BASE_IMAGE` to the latest tag. (bf7e9e0)
+
 ## [1.7.5] - 2026-12-02
 
 ### fixed
