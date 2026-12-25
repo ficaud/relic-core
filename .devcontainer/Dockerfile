@@ -165,12 +165,12 @@ RUN echo "Installing Emscripten SDK..." \
     && echo "Emscripten installed"
 
 # ------------------------------------------------------------------
-# 5. Zephyr RTOS (v4.5.0)
+# 5. Zephyr RTOS (v4.5.1)
 # ------------------------------------------------------------------
-# Pre-downloads the Zephyr RTOS source at version v4.5.0 into the image so
+# Pre-downloads the Zephyr RTOS source at version v4.5.1 into the image so
 # the framework is available at build time.  The west manifest (west.yml)
 # pins the same revision, keeping the workspace consistent.
-ENV ZEPHYR_VERSION=v4.5.0
+ENV ZEPHYR_VERSION=v4.5.1
 ENV ZEPHYR_BASE=/opt/zephyr
 
 RUN echo "Cloning Zephyr RTOS ${ZEPHYR_VERSION}..." \
