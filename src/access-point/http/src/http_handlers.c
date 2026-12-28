@@ -32,6 +32,7 @@
 #include "wl_codec.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,18 +46,8 @@ LOG_MODULE_REGISTER(handlers, LOG_LEVEL_DBG);
 // Static function declarations
 // ===========================================================================
 
-/**
- * @brief URL-decode a string in-place.
- *
- * Decodes %XX sequences and converts '+' to space.
- *
- * @param dst[out] Destination buffer for the decoded string.
- * @param src[in] Source string to decode.
- * @param dst_size[in] Size of the destination buffer.
- *
- * @return None. The decoded string is null-terminated.
- */
-static void url_decode(char *dst, const char *src, size_t dst_size);
+/* Decode one query value, stopping at the next parameter. */
+static int url_decode(char *dst, const char *src, size_t dst_size);
 
 /**
  * @brief Encrypt a secret using Shamir's Secret Sharing (SSS).
@@ -103,16 +94,7 @@ static int handler_parse_entry_share(const char *d_dec,
  */
 static const char *handler_shares_json_response(const struct sss_share *shares);
 
-/**
- * @brief Generate a JSON response containing the reconstructed secret.
- *
- * Formats the secret into a JSON string and returns it.
- *
- * @param secret[in] The reconstructed secret to include in the response.
- *
- * @return Pointer to the complete HTTP response string (static, do not free).
- */
-static const char *handler_combine_json_response(const char *secret);
+static const char *json_string_response(const char *key, const char *value);
 
 /**
  * @brief Parse a hex string (e.g. "5a021ac0") into raw bytes.
@@ -166,25 +148,6 @@ static int get_token(const char *s, int index, char *out, size_t out_size);
  */
 static const char *handler_qr_svg_render(const char *text);
 
-#if defined(CONFIG_RELIC_QR_DECODE_SERVER)
-/**
- * @brief Build the JSON HTTP response for a decoded QR payload.
- *
- * The payload is ASCII share text ("x:hex..."); the two JSON-sensitive
- * characters (double quote and backslash) are escaped defensively. The JSON
- * body is written into @p body and the complete response (status line +
- * headers + body) into a static buffer that stays valid until the next call.
- *
- * @param payload_len[in] Payload length in bytes.
- * @param payload[in]     Decoded payload bytes.
- * @param body[out]       Buffer receiving the JSON body.
- * @param body_size[in]   Size of @p body in bytes.
- *
- * @return The full HTTP response string (static), or the 500 response if the
- *         payload does not fit in @p body.
- */
-static const char *handler_qr_decode_json_response(int payload_len, const char *payload, char *body, size_t body_size);
-#endif /* CONFIG_RELIC_QR_DECODE_SERVER */
 // ===========================================================================
 // Public functions definition
 // ===========================================================================
@@ -238,30 +201,19 @@ const char *handler_divide(const struct http_request *req)
     {
         msg_start += strlen(prefix);
 
-        /* Find the end of the value (next '&' or end of string) */
-        const char *msg_end = msg_start;
-        while (*msg_end && *msg_end != '&')
+        if (*msg_start && *msg_start != '&')
         {
-            msg_end++;
-        }
-
-        size_t msg_len = msg_end - msg_start;
-        if (msg_len > 0)
-        {
-            char msg_buf[SSS_MAX_SECRET_LEN * 2 + 1];
-            size_t copy_len = msg_len;
-            if (copy_len >= sizeof(msg_buf))
+            /* Leave room for the terminator in both decompression buffers. */
+            char msg_buf[SSS_MAX_SECRET_LEN * 2];
+            int decode_status = url_decode(msg_buf, msg_start, sizeof(msg_buf));
+            if (decode_status != 0)
             {
-                copy_len = sizeof(msg_buf) - 1;
+                if (decode_status == -ENOSPC)
+                {
+                    ret = http_responses_list[HTTP_RESPONSE_PAYLOAD_TOO_LARGE];
+                }
+                goto exit;
             }
-
-            char raw[sizeof(msg_buf)];
-            memcpy(raw, msg_start, copy_len);
-            raw[copy_len] = '\0';
-
-            url_decode(msg_buf, raw, sizeof(msg_buf));
-
-            LOG_INF("Secret to encrypt: %s", msg_buf);
 
             /* Optional BIP-39 compression: compress the seed phrase into a
                compact binary form (2 little-endian bytes per word) before
@@ -330,6 +282,11 @@ const char *handler_divide(const struct http_request *req)
                 LOG_INF("SLIP-39 compressed to %zu bytes", secret_len);
             }
 
+            if (secret_len > SSS_MAX_SECRET_LEN)
+            {
+                ret = http_responses_list[HTTP_RESPONSE_PAYLOAD_TOO_LARGE];
+                goto exit;
+            }
             static struct sss_share shares[SSS_N];
             size_t shares_count = 0;
             if (handler_shamir_split(secret, secret_len, shares, &shares_count) < 0)
@@ -372,8 +329,10 @@ const char *handler_reconstruct(const struct http_request *req)
     /* URL-decode in case the client sent %2C etc. */
     static char d_dec[2048];
     static char x_dec[64];
-    url_decode(d_dec, d_buf, sizeof(d_dec));
-    url_decode(x_dec, x_buf, sizeof(x_dec));
+    if (url_decode(d_dec, d_buf, sizeof(d_dec)) || url_decode(x_dec, x_buf, sizeof(x_dec)))
+    {
+        goto exit;
+    }
 
     // Count and check the number of shares provided and validate
     int count = count_tokens(d_dec);
@@ -396,7 +355,7 @@ const char *handler_reconstruct(const struct http_request *req)
     }
 
     /* Reconstruct the secret */
-    static uint8_t secret[SSS_MAX_SECRET_LEN];
+    static uint8_t secret[SSS_MAX_SECRET_LEN + 1];
 
     if (sss_combine(shares, (unsigned int)count, secret, shares[0].len) != 0)
     {
@@ -405,6 +364,7 @@ const char *handler_reconstruct(const struct http_request *req)
     }
 
     /* Build JSON response */
+    secret[shares[0].len] = '\0';
     const char *secret_text = (const char *)secret;
 
     /* Optional BIP-39 decompression: the reconstructed secret is a compact
@@ -472,7 +432,7 @@ const char *handler_reconstruct(const struct http_request *req)
         LOG_INF("SLIP-39 decompressed to %zu bytes", out_len);
     }
 
-    ret = handler_combine_json_response(secret_text);
+    ret = json_string_response("secret", secret_text);
 
 exit:
     return (ret);
@@ -483,11 +443,10 @@ const char *handler_qr_svg(const struct http_request *req)
     const char *ret = http_responses_list[HTTP_RESPONSE_BAD_REQUEST];
     static char text_buf[1024];
 
-    /* Extract "text" query parameter, default to "hello world" */
     char raw_text[1024];
-    if (get_query_param(req->query, "text", raw_text, sizeof(raw_text)) == 0)
+    if (get_query_param(req->query, "text", raw_text, sizeof(raw_text)) == 0 &&
+        url_decode(text_buf, raw_text, sizeof(text_buf)) == 0)
     {
-        url_decode(text_buf, raw_text, sizeof(text_buf));
         ret = handler_qr_svg_render(text_buf);
     }
 
@@ -502,12 +461,11 @@ const char *handler_qr_share_svg(const struct http_request *req)
 
     /* Extract "text" query parameter ("x:hex...") */
     char raw_text[1024];
-    if (get_query_param(req->query, "text", raw_text, sizeof(raw_text)) != 0)
+    if (get_query_param(req->query, "text", raw_text, sizeof(raw_text)) != 0 ||
+        url_decode(text_buf, raw_text, sizeof(text_buf)) != 0)
     {
         goto exit;
     }
-
-    url_decode(text_buf, raw_text, sizeof(text_buf));
 
     /* Compress the hex payload to base32 to shrink the QR code. */
     if (share_to_base32(text_buf, share_b32, sizeof(share_b32)) != 0)
@@ -656,8 +614,7 @@ const char *handler_qr_decode_stream(const struct http_request *req, const char 
         goto exit;
     }
 
-    static char body[QR_DECODE_MAX_PAYLOAD + 32];
-    ret = handler_qr_decode_json_response((int)strlen(share_hex), share_hex, body, sizeof(body));
+    ret = json_string_response("payload", share_hex);
 
 exit:
     return (ret);
@@ -667,13 +624,22 @@ exit:
 // ===========================================================================
 // Static functions
 // ===========================================================================
-static void url_decode(char *dst, const char *src, size_t dst_size)
+static int url_decode(char *dst, const char *src, size_t dst_size)
 {
     size_t i = 0;
-    while (*src && i < dst_size - 1)
+    while (*src && *src != '&')
     {
-        if (*src == '%' && *(src + 1) && *(src + 2))
+        if (i >= dst_size - 1)
         {
+            return -ENOSPC;
+        }
+        if (*src == '%')
+        {
+            if (!isxdigit((unsigned char)src[1]) || !isxdigit((unsigned char)src[2]) ||
+                (src[1] == '0' && src[2] == '0'))
+            {
+                return -EINVAL;
+            }
             char hex[3] = {src[1], src[2], '\0'};
             dst[i++] = (char)strtol(hex, NULL, 16);
             src += 3;
@@ -689,6 +655,7 @@ static void url_decode(char *dst, const char *src, size_t dst_size)
         }
     }
     dst[i] = '\0';
+    return 0;
 }
 
 static int handler_shamir_split(const uint8_t *secret,
@@ -772,72 +739,82 @@ exit:
     return ret;
 }
 
-static const char *handler_shares_json_response(const struct sss_share *shares)
+/* HTTP dispatch is single-threaded. Share the response storage across routes. */
+static char json_body[SSS_MAX_SECRET_LEN * 2 * 6 + 32]; /* worst case: \u00XX per byte */
+
+static const char *json_response(void)
 {
-    /* Static buffer for the JSON body (large enough for SSS_N shares of max hex length) */
-    static char body[SSS_N * (SSS_MAX_SECRET_LEN * 2 + 20) + 2];
-    char *p = body;
-    size_t room = sizeof(body);
-    int n;
-
-    /* JSON array opening */
-    n = snprintf(p, room, "[");
-    if (n > 0)
+    static char response[4096];
+    int n =
+        snprintf(response, sizeof(response), http_responses_list[HTTP_RESPONSE_JSON_OK], strlen(json_body), json_body);
+    if (n < 0 || (size_t)n >= sizeof(response))
     {
-        p += n;
-        room -= n;
+        return http_responses_list[HTTP_RESPONSE_INTERNAL_SERVER_ERROR];
     }
-
-    for (unsigned int i = 0; i < SSS_N; i++)
-    {
-        /* Convert share data to hex string */
-        char hex[SSS_MAX_SECRET_LEN * 2 + 1] = {0};
-        for (size_t j = 0; j < shares[i].len; j++)
-        {
-            size_t pos = strlen(hex);
-            snprintf(hex + pos, sizeof(hex) - pos, "%02X", shares[i].data[j]);
-        }
-
-        n = snprintf(p, room, "%s{\"x\":%u,\"d\":\"%s\"}", (i > 0) ? "," : "", shares[i].x, hex);
-        if (n > 0)
-        {
-            p += n;
-            room -= n;
-        }
-    }
-
-    /* JSON array closing */
-    n = snprintf(p, room, "]");
-    if (n > 0)
-    {
-        p += n;
-        room -= n;
-    }
-
-    size_t body_len = p - body;
-
-    /* Build full HTTP response with the JSON body */
-    static char http_resp[4096];
-    snprintf(http_resp, sizeof(http_resp), http_responses_list[HTTP_RESPONSE_JSON_OK], body_len, body);
-
-    LOG_DBG("JSON response: %s", body);
-
-    return (http_resp);
+    return response;
 }
 
-static const char *handler_combine_json_response(const char *secret)
+static const char *handler_shares_json_response(const struct sss_share *shares)
 {
-    static char http_resp[512];
-    char body[SSS_MAX_SECRET_LEN + 20]; /* stack buffer for JSON body */
+    char *p = json_body;
+    *p++ = '[';
+    for (unsigned int i = 0; i < SSS_N; i++)
+    {
+        static const char digits[] = "0123456789ABCDEF";
+        char hex[SSS_MAX_SECRET_LEN * 2 + 1];
+        for (size_t j = 0; j < shares[i].len; j++)
+        {
+            hex[2 * j] = digits[shares[i].data[j] >> 4];
+            hex[2 * j + 1] = digits[shares[i].data[j] & 15];
+        }
+        hex[2 * shares[i].len] = '\0';
+        size_t room = sizeof(json_body) - (p - json_body);
+        int n = snprintf(p, room, "%s{\"x\":%u,\"d\":\"%s\"}", i ? "," : "", shares[i].x, hex);
+        if (n < 0 || (size_t)n + 2 > room)
+        {
+            return http_responses_list[HTTP_RESPONSE_INTERNAL_SERVER_ERROR];
+        }
+        p += n;
+    }
+    strcpy(p, "]");
+    return json_response();
+}
 
-    int n = snprintf(body, sizeof(body), "{\"secret\":\"%s\"}", secret);
-    size_t body_len = (n > 0) ? (size_t)n : 0;
-
-    snprintf(http_resp, sizeof(http_resp), http_responses_list[HTTP_RESPONSE_JSON_OK], body_len, body);
-
-    LOG_DBG("JSON response: %s", body);
-
-    return (http_resp);
+static const char *json_string_response(const char *key, const char *value)
+{
+    int n = snprintf(json_body, sizeof(json_body), "{\"%s\":\"", key);
+    if (n < 0 || (size_t)n + 3 > sizeof(json_body))
+    {
+        return http_responses_list[HTTP_RESPONSE_INTERNAL_SERVER_ERROR];
+    }
+    char *p = json_body + n;
+    while (*value)
+    {
+        unsigned char c = *value++;
+        size_t room = sizeof(json_body) - (p - json_body);
+        if (room < 6 + 3) /* longest escape plus closing quote, brace and NUL */
+        {
+            return http_responses_list[HTTP_RESPONSE_INTERNAL_SERVER_ERROR];
+        }
+        if (c < 0x20)
+        {
+            if (snprintf(p, room, "\\u%04x", (unsigned)c) != 6)
+            {
+                return http_responses_list[HTTP_RESPONSE_INTERNAL_SERVER_ERROR];
+            }
+            p += 6;
+        }
+        else
+        {
+            if (c == '"' || c == '\\')
+            {
+                *p++ = '\\';
+            }
+            *p++ = (char)c;
+        }
+    }
+    strcpy(p, "\"}");
+    return json_response();
 }
 
 static int hex_to_bytes(const char *hex, uint8_t *out, size_t out_max)
@@ -940,7 +917,7 @@ static int get_query_param(const char *query, const char *param, char *out, size
     size_t val_len = end - start;
     if (val_len >= out_size)
     {
-        val_len = out_size - 1;
+        return -1;
     }
 
     memcpy(out, start, val_len);
@@ -980,7 +957,7 @@ static int get_token(const char *s, int index, char *out, size_t out_size)
             size_t len = end - start;
             if (len >= out_size)
             {
-                len = out_size - 1;
+                return -1;
             }
             memcpy(out, start, len);
             out[len] = '\0';
@@ -999,55 +976,3 @@ static int get_token(const char *s, int index, char *out, size_t out_size)
         current++;
     }
 }
-
-#if defined(CONFIG_RELIC_QR_DECODE_SERVER)
-static const char *handler_qr_decode_json_response(int payload_len, const char *payload, char *body, size_t body_size)
-{
-    static char http_resp[4096];
-    char *p = body;
-    size_t room = body_size;
-    int n;
-
-    n = snprintf(p, room, "{\"payload\":\"");
-    if (n > 0)
-    {
-        p += n;
-        room -= (size_t)n;
-    }
-
-    for (int i = 0; i < payload_len && room > 0; i++)
-    {
-        unsigned char c = (unsigned char)payload[i];
-        if (c == '"' || c == '\\')
-        {
-            if (room < 2)
-            {
-                break;
-            }
-            *p++ = '\\';
-            *p++ = (char)c;
-            room -= 2;
-        }
-        else if (c >= 0x20 && c < 0x7f)
-        {
-            *p++ = (char)c;
-            room--;
-        }
-    }
-
-    if (room < 2)
-    {
-        return http_responses_list[HTTP_RESPONSE_INTERNAL_SERVER_ERROR];
-    }
-
-    n = snprintf(p, room, "\"}");
-    if (n > 0)
-    {
-        p += n;
-    }
-
-    size_t body_len = (size_t)(p - body);
-    snprintf(http_resp, sizeof(http_resp), http_responses_list[HTTP_RESPONSE_JSON_OK], body_len, body);
-    return http_resp;
-}
-#endif

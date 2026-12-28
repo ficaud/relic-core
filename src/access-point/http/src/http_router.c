@@ -105,7 +105,7 @@ int router_parse(struct http_request *req, char *raw, size_t raw_len)
         size_t query_len = ptr - query_start;
         if (query_len >= ROUTER_QUERY_MAX)
         {
-            query_len = ROUTER_QUERY_MAX - 1;
+            goto exit;
         }
 
         memcpy(req->query, query_start, query_len);

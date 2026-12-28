@@ -243,6 +243,7 @@
         else if (mode.codec === 'slip39') url += '&slip=' + (mode.passphrase ? 2 : 1);
         fetch(url)
             .then(function (r) {
+                if (r.status === 413) throw new Error('Secret too long');
                 if (!r.ok) throw new Error('HTTP ' + r.status);
                 return r.json();
             })

@@ -70,7 +70,7 @@ const char *http_responses_list[HTTP_RESPONSE_COUNT] = {
                                 "Not Found",
     [HTTP_RESPONSE_METHOD_NOT_ALLOWED] = "HTTP/1.1 405 Method Not Allowed\r\n"
                                          "Content-Type: text/plain\r\n"
-                                         "Content-Length: 17\r\n"
+                                         "Content-Length: 18\r\n"
                                          "Connection: close\r\n"
                                          "\r\n"
                                          "Method Not Allowed",
@@ -82,7 +82,7 @@ const char *http_responses_list[HTTP_RESPONSE_COUNT] = {
                                "Conflict",
     [HTTP_RESPONSE_PAYLOAD_TOO_LARGE] = "HTTP/1.1 413 Payload Too Large\r\n"
                                         "Content-Type: text/plain\r\n"
-                                        "Content-Length: 18\r\n"
+                                        "Content-Length: 17\r\n"
                                         "Connection: close\r\n"
                                         "\r\n"
                                         "Payload Too Large",
@@ -94,7 +94,7 @@ const char *http_responses_list[HTTP_RESPONSE_COUNT] = {
                                              "Unsupported Media Type",
     [HTTP_RESPONSE_UNPROCESSABLE_ENTITY] = "HTTP/1.1 422 Unprocessable Entity\r\n"
                                            "Content-Type: text/plain\r\n"
-                                           "Content-Length: 21\r\n"
+                                           "Content-Length: 20\r\n"
                                            "Connection: close\r\n"
                                            "\r\n"
                                            "Unprocessable Entity",
