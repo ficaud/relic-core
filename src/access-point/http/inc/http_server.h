@@ -6,10 +6,8 @@
 // ===========================================================================
 #define HTTP_PORT        (80)
 #define HTTP_BACKLOG     (5)
-/* Sized for on-device QR decoding. With QUIRC_MAX_PAYLOAD=2048 in the
- * firmware build, quirc_decode() keeps ~2 KB on the stack (struct datastream)
- * on top of the ~4 KB HTTP receive frame. The classic ESP32's dram1 region
- * is only 96 KB, so the stack must stay small. */
+/* Shared stack budget for HTTP and on-device decoding. The XIAO keeps
+ * its larger request buffer in static storage and ZXing images in PSRAM. */
 #define HTTP_STACK_SIZE  (10240)
 #define TLS_STACK_SIZE   (2048)
 #define HTTP_PRIORITY    (5)

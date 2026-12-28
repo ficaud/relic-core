@@ -135,11 +135,16 @@ Routes defined in `http_router.c`:
 | `/` | `handler_root` | Captive portal home |
 | `/split.html` | `handler_split` | Split page |
 | `/unsplit.html` | `handler_unsplit` | Reconstruct page |
-| `/divide` | `handler_divide` | `?msg=<secret>&bip=<classic\|passphrase>` or `&slip=<classic\|passphrase>` → JSON shares |
+| `/divide` | `handler_divide` | `?msg=<secret>` with optional `&bip=1` or `&slip=1` (`2` for passphrase mode) → JSON shares |
 | `/reconstruct` | `handler_reconstruct` | `?d=<hex,hex,...>&x=<x,x,...>&bip=...` or `&slip=...` → JSON secret |
 | `/qr.svg` | `handler_qr_svg` | `?text=<text>` → QR SVG |
 | `/qr-share.svg` | `handler_qr_share_svg` | `?text=<x:hex...>` → base32-compressed QR SVG |
-| `/qr_decode` | `handler_qr_decode_stream` | POST `?w=&h=` grayscale body (S3-only) |
+| `/qr_decode` | `handler_qr_decode_stream` | POST `?w=&h=` with `Content-Length` exactly `w*h` grayscale bytes (S3-only) |
+
+`/qr_decode` returns 400 for malformed or incomplete uploads, 413 for oversized
+uploads, 415 for a decoded payload outside the share format, 422 if no QR
+decodes and 503 if the image allocation fails. The browser allows 20 seconds
+for the scan, including upload and response parsing.
 
 Unknown paths fall back to `handler_captive_portal` (returns the captive page so
 Android/Apple/Windows detection triggers the portal popup).
@@ -215,8 +220,8 @@ Unit tests live in `tests/`, use **Google Test**, and run natively. The referenc
 implementation `external/sss` (dsprenkels/sss) cross-validates the SSS output.
 
 Test executables (each registered with `ctest`):
-`sss_test`, `base32_test`, `bip39_test`, `slip39_test`, `share_base32_test`,
-`qrcode_test`, `svg_test`, `qr_decode_test`, `qr_decode_zxing_test`.
+`sss_test`, `base32_test`, `wl_codec_test`, `share_base32_test`,
+`qrcode_test`, `svg_test`, `qr_decode_test`, `qr_decode_zxing_test`, `http_test`.
 
 ```bash
 ctest --test-dir build/tests                # summary
@@ -226,6 +231,8 @@ ctest --test-dir build/tests --verbose      # verbose
 
 - `mockup/sys_rand_stub.c` stubs Zephyr's `sys_rand_get()`.
 - `stubs/zephyr/random/random.h` provides the fake Zephyr header.
+- `http_test` exercises the router and handlers, using a socket pair and a
+  decoder stub to check that incomplete uploads never reach the decoder.
 - `qr_decode_test` covers the quirc backend; `qr_decode_zxing_test` covers the
   ZXing-cpp backend (including the RGBA path) by mirroring the quirc test cases
   against the same golden QR grids.
@@ -331,9 +338,10 @@ ctest --test-dir build/tests --verbose      # verbose
   failed`). S3/XIAO fragments reduce `CONFIG_ESP32_WIFI_*` buffers.
 - **TCP window size**: `CONFIG_NET_TCP_MAX_SEND/RECV_WINDOW_SIZE=4096` (bytes, not
   segments). A 4-byte value stalls the ~37 KB QR upload (~9400 round-trips).
-- **Single-threaded HTTP server**: handlers use `static` response buffers; the
-  `/qr_decode` body read relies on `SO_RCVTIMEO` (`CONFIG_NET_CONTEXT_RCVTIMEO=y`)
-  so a stalled upload cannot block the server forever.
+- **Single-threaded HTTP server**: handlers share static JSON buffers. On XIAO
+  the 3 KiB request buffer is also static. Accepted sockets use 5 s read/write
+  inactivity timeouts on XIAO (`CONFIG_NET_CONTEXT_RCVTIMEO` and
+  `CONFIG_NET_CONTEXT_SNDTIMEO`); `/qr_decode` raises the read timeout to 10 s.
 - **quirc RAM**: `QR_DECODE_MAX_DIM` limits image size; quirc buffers are shrunk
   via `QUIRC_MAX_PAYLOAD/CAPSTONES/GRIDS` and `QUIRC_FLOAT_TYPE=float` (ESP32-S3
   FPU is single-precision).
