@@ -4,9 +4,8 @@
     "dockerfile": "Dockerfile",
     "context": "..",
     "args": {
-      // Untagged devbox image: the CLI truncates ${localEnv:VAR:default} at the ':'.
-      // scripts/devbox-up.sh exports the full value; otherwise it falls back to :latest.
-      "DEVBOX_BASE_IMAGE": "${localEnv:DEVBOX_BASE_IMAGE:ghcr.io/busymoood/docker-ide}"
+      // Keep the tagged fallback in FROM: localEnv defaults truncate at ':'.
+      "DEVBOX_BASE_IMAGE": "${localEnv:DEVBOX_BASE_IMAGE:}"
     }
   },
   // Ensure the shared Busyport profile directory exists before Docker mounts it,
@@ -32,9 +31,10 @@
     "RELIC_HOST_GID": "${localEnv:RELIC_HOST_GID:}"
   },
   "postCreateCommand": "sudo -n chown -R \"$(whoami):$(id -g)\" /workspaces/relic-core /opt/zephyr-sdk 2>/dev/null || true; cd /workspaces/relic-core && if [ -d .west ]; then west update; else mkdir -p .west && printf '[manifest]\\npath = .\\nfile = west.yml\\n\\n[zephyr]\\nbase = zephyr\\n' > .west/config && env -u ZEPHYR_BASE west update; fi && bash tools/download-blobs.sh",
+  // remoteUser, the Docker socket, devbox-docker and the startup bootstrap come
+  // from the Busyport image metadata label; keep it intact in the Dockerfile.
   "overrideCommand": false,
   "updateRemoteUserUID": false,
-  "remoteUser": "dev",
   "runArgs": [
     "--privileged",
     // Optional AI provider keys for AIChat/OpenCode (.ai.env is gitignored).
@@ -54,7 +54,5 @@
     "8000": {
       "label": "Relic Core Demo"
     }
-  },
-  // Idempotent safety net (the entrypoint already does this bootstrap).
-  "postStartCommand": "if command -v devbox-agent-relay >/dev/null 2>&1; then devbox-agent-relay start; fi; if command -v onstart >/dev/null 2>&1; then onstart --no-shell; fi"
+  }
 }

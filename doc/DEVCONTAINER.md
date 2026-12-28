@@ -1,7 +1,7 @@
 ### Update the image
 
 ```bash
-docker pull ghcr.io/busymoood/docker-ide:latest
+docker pull ghcr.io/busymoood/docker-ide:v2.3.1
 ./scripts/devbox-up.sh --remove-existing-container --build-no-cache
 docker exec -it <container> lazygit --version
 ```
@@ -12,13 +12,15 @@ are preserved.
 ## Firmware toolchain
 
 The recommended development environment is the dev container in `.devcontainer/`.
-It starts from the published devbox image
-`ghcr.io/busymoood/docker-ide:latest` and adds the firmware toolchain on top: Zephyr SDK 1.0.1
-(ESP32 + ESP32-S3), Zephyr v4.5.1, Emscripten, west, esptool,
+It starts from the published Busyport IDE image
+`ghcr.io/busymoood/docker-ide:v2.3.1` and adds the firmware toolchain on
+top: Zephyr SDK 1.0.1 (ESP32 + ESP32-S3), Zephyr v4.5.1, Emscripten, west,
+esptool, native test dependencies (GTest/GMock, CMake, Ninja),
 clangd/clang-format and the Python build tooling.
 
-The devbox image is configurable: `cp .env.devbox.example .env.devbox` then set
-`DEVBOX_BASE_IMAGE` to point at another tag/digest.
+The base image is configurable: `cp .env.devbox.example .env.devbox` then set
+`DEVBOX_BASE_IMAGE` to point at another tag/digest (for example
+`ghcr.io/busymoood/docker-ide:latest` for the stable image).
 
 Optional AI provider API keys (AIChat, OpenCode, editor integrations) are read
 from a git-ignored `.ai.env` at the repository root. It is created from

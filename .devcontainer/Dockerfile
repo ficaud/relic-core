@@ -5,16 +5,19 @@
 #   Zephyr SDK (xtensa-esp32s3 toolchain), west, esptool,
 #   Emscripten SDK (WASM demo), clang-format, clangd.
 #
-# The base image is the published devbox image: zsh + Oh My Zsh, tmux,
-# nvim/LazyVim, lazygit, opencode, rg/fd/fzf, `onstart` and
-# `devbox-agent-relay`, with the personal configs baked in. This layer only
-# adds the Zephyr/ESP32 toolchain and the packages missing from the image.
+# The base image is the Busyport IDE image:
+# zsh + Oh My Zsh, tmux, nvim/LazyVim, lazygit, opencode, codex, rg/fd/fzf,
+# `onstart` and `devbox-agent-relay`, with the baked configs. This layer only
+# adds the Relic Core toolchain and the packages missing from the image:
+# Zephyr SDK (ESP32 + ESP32-S3), Zephyr RTOS, Emscripten, west, esptool,
+# native test dependencies (GTest/GMock, CMake, Ninja), clangd/clang-format
+# and the Python build tooling.
 #
-# The devbox image is configurable (same pattern as OvalBot): set
-# DEVBOX_BASE_IMAGE in .env.devbox and launch through ./scripts/devbox-up.sh.
-# Without it, the default below is used (also the CI/default-build value).
-ARG DEVBOX_BASE_IMAGE=ghcr.io/busymoood/docker-ide:latest
-FROM ${DEVBOX_BASE_IMAGE}
+# The base image is configurable: set DEVBOX_BASE_IMAGE in .env.devbox and
+# launch through ./scripts/devbox-up.sh. Without it, the default below is used
+# for both an empty build argument and a direct Docker build.
+ARG DEVBOX_BASE_IMAGE
+FROM ${DEVBOX_BASE_IMAGE:-ghcr.io/busymoood/docker-ide:v2.3.1}
 
 LABEL description="Zephyr RTOS dev environment for ESP32-S3-DevKitC-1"
 
@@ -192,7 +195,9 @@ ENV ZEPHYR_TOOLCHAIN_VARIANT=zephyr
 ENV USERNAME=dev
 RUN git config --system --add safe.directory '*'
 
-LABEL devcontainer.metadata='[{"remoteUser":"dev"}]'
+# Keep the Busyport `devcontainer.metadata` label inherited from the base image
+# (remoteUser, devbox-home/devbox-docker mounts, Docker socket, SSH_AUTH_SOCK
+# and postStartCommand). Project-specific settings live in devcontainer.json.
 
 # Entrypoint — adjusts UID/GID at runtime for volume-mounted workspaces.
 # Must run as root so it can call usermod/groupmod/chown, then

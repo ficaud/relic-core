@@ -5,13 +5,11 @@
 # containers: it substitutes ${localEnv:VAR} from the shell environment. This
 # wrapper sources .env.devbox (gitignored) when present and exports its
 # variables before calling `devcontainer up`:
-#   - DEVBOX_BASE_IMAGE : devbox image the Dockerfile builds on (default below)
+#   - DEVBOX_BASE_IMAGE : Busyport image the Dockerfile builds on (default below)
 #   - DEVBOX_SSH_AUTH_SOCK : SSH agent socket inside the container
 #   - DEVBOX_SSH_RELAY_TARGET : optional host relay target
 #   - RELIC_HOST_UID / RELIC_HOST_GID : host UID/GID (macOS Docker Desktop)
-# Without .env.devbox the pinned default below applies. Launch through this
-# wrapper (bare `devcontainer up` only has the untagged devcontainer.json
-# default and would use :latest).
+# Without .env.devbox the default below matches a bare `devcontainer up`.
 #
 # Usage: ./scripts/devbox-up.sh [--pull-base] [devcontainer up args]
 #   e.g. ./scripts/devbox-up.sh --remove-existing-container
@@ -27,9 +25,9 @@ if [[ -f .env.devbox ]]; then
   set +a
 fi
 
-# Devbox base image: updates lazygit/nvim/configs when a new image is pulled
+# Busyport base image: updates lazygit/nvim/configs when a new image is pulled
 # and the container is recreated. Keep in sync with .devcontainer/Dockerfile.
-: "${DEVBOX_BASE_IMAGE:=ghcr.io/busymoood/docker-ide:dev-jfi}"
+: "${DEVBOX_BASE_IMAGE:=ghcr.io/busymoood/docker-ide:v2.3.1}"
 export DEVBOX_BASE_IMAGE
 
 # Host UID/GID: the entrypoint uses them to align the container `dev` user with

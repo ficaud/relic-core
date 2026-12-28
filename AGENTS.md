@@ -258,26 +258,29 @@ ctest --test-dir build/tests --verbose      # verbose
 ## Dev Environment & Tools
 
 - **Dev container**: `.devcontainer/Dockerfile` starts from the published
-  devbox image (`ARG DEVBOX_BASE_IMAGE=ghcr.io/busymoood/docker-ide:dev-jfi`,
+  Busyport IDE image
+  (`DEVBOX_BASE_IMAGE` defaults to `ghcr.io/busymoood/docker-ide:v2.3.1`,
   overridable through `.env.devbox`): its terminal tools (nvim/LazyVim,
-  lazygit, zsh + Oh My Zsh, opencode, tmux, rg/fd/fzf), `onstart` and
+  lazygit, zsh + Oh My Zsh, opencode, codex, tmux, rg/fd/fzf), `onstart` and
   `devbox-agent-relay` plus baked configs are available. The Dockerfile only
-  adds the Zephyr toolchain (`/opt/zephyr-sdk`,
-  `ZEPHYR_BASE=/workspaces/relic-core/zephyr`) and the packages missing from
-  the image. There is no overlay and no config repository to clone at startup.
-  Use `./scripts/devbox-up.sh` (not bare `devcontainer up`), then
+  adds the Relic Core toolchain (`/opt/zephyr-sdk`,
+  `ZEPHYR_BASE=/workspaces/relic-core/zephyr`, Emscripten, west/esptool,
+  native test dependencies GTest/GMock/CMake/Ninja) and the packages missing
+  from the image. There is no overlay and no config repository to clone at
+  startup. Use `./scripts/devbox-up.sh` (not bare `devcontainer up`), then
   `devcontainer exec --workspace-folder . zsh` (see `doc/commands.md`). The
   runtime user is the image's `dev` (no rename).
 - **Env wrapper / base image**: the devcontainers CLI substitutes
   `${localEnv:VAR}` from the shell, not from `.env` files. `scripts/devbox-up.sh`
   sources `.env.devbox` (template: `.env.devbox.example`) before
   `devcontainer up`; it exports `DEVBOX_BASE_IMAGE` (default
-  `ghcr.io/busymoood/docker-ide:dev-jfi`, same as the Dockerfile ARG),
-  `DEVBOX_SSH_AUTH_SOCK`, `DEVBOX_SSH_RELAY_TARGET` and `RELIC_HOST_UID/GID`
-  (the latter default to the host `id -u`/`id -g` when unset). A bare
-  `devcontainer up` only has the untagged (`:latest`)
-  devcontainer.json default. Updating lazygit/NeoVim/configs = pull the new
-  devbox image then `./scripts/devbox-up.sh --remove-existing-container`.
+  `ghcr.io/busymoood/docker-ide:v2.3.1`, same as the Dockerfile fallback),
+  `DEVBOX_SSH_AUTH_SOCK`,
+  `DEVBOX_SSH_RELAY_TARGET` and `RELIC_HOST_UID/GID` (the latter default to
+  the host `id -u`/`id -g` when unset). A bare `devcontainer up` uses the
+  Dockerfile fallback. Updating
+  lazygit/NeoVim/configs = pull the new Busyport image then
+  `./scripts/devbox-up.sh --remove-existing-container`.
 - **AI provider keys**: optional, in a git-ignored `.ai.env` at the repo root
   (template: `.ai.env.example`, also excluded from the Docker build).
   `devcontainer.json`'s `initializeCommand` creates it from the template (mode
@@ -292,7 +295,7 @@ ctest --test-dir build/tests --verbose      # verbose
   Docker Desktop via `host.docker.internal:4242`, override with
   `DEVBOX_SSH_RELAY_TARGET`). `entrypoint.sh` starts the relay on **every**
   container start (`docker start` included, gated on `SSH_AUTH_SOCK` so CI
-  `docker run` stays quiet) and the guarded `postStartCommand`
+  `docker run` stays quiet) and the image-provided `postStartCommand`
   (`devbox-agent-relay start; onstart --no-shell`) replays it idempotently.
   The entrypoint also aligns the container user's UID/GID with the host; on
   macOS, export `RELIC_HOST_UID`/`RELIC_HOST_GID` before the *first*
