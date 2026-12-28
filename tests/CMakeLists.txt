@@ -295,6 +295,23 @@ add_test(NAME qr_decode_test COMMAND qr_decode_test)
 # Launch the ZXing-cpp QR code decoder unit tests (QRDecodeZxingTest suite).
 add_test(NAME qr_decode_zxing_test COMMAND qr_decode_zxing_test)
 
+set(HTTP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../src/access-point/http)
+add_executable(http_test
+    test_http.cpp mockup/sys_rand_stub.c
+    ${HTTP_DIR}/src/http_handlers.c ${HTTP_DIR}/src/http_router.c ${HTTP_DIR}/src/http_types.c
+    ${SSS_SRC_DIR}/sss.c ${QRCODE_SRC_DIR}/qr_encode.c ${SVG_SRC_DIR}/qrcode_to_svg.c
+    ${COMPRESSION_SRC_DIR}/encoding/base32.c ${COMPRESSION_SRC_DIR}/encoding/share_base32.c
+    ${COMPRESSION_SRC_DIR}/word_list/wl_codec.c
+    ${COMPRESSION_SRC_DIR}/word_list/bip39_words.c ${COMPRESSION_SRC_DIR}/word_list/slip39_words.c
+)
+target_include_directories(http_test PRIVATE
+    stubs ${HTTP_DIR}/inc ${SSS_SRC_DIR} ${QRCODE_SRC_DIR} ${SVG_SRC_DIR}
+    ${COMPRESSION_SRC_DIR}/encoding ${COMPRESSION_SRC_DIR}/word_list
+)
+target_compile_definitions(http_test PRIVATE CONFIG_RELIC_QR_DECODE_SERVER=1 QR_DECODE_MAX_DIM=640)
+target_link_libraries(http_test PRIVATE GTest::GTest GTest::Main)
+add_test(NAME http_test COMMAND http_test)
+
 # ---------------------------------------------------------------------------
 # Coverage report — run the tests then generate a gcovr HTML/XML report.
 #   cmake --build <build-dir> --target coverage
@@ -309,7 +326,7 @@ if(ENABLE_COVERAGE)
     get_filename_component(COVERAGE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
     add_custom_target(coverage
-        DEPENDS sss_test base32_test wl_codec_test share_base32_test qrcode_test svg_test qr_decode_test qr_decode_zxing_test
+        DEPENDS sss_test base32_test wl_codec_test share_base32_test qrcode_test svg_test qr_decode_test qr_decode_zxing_test http_test
         COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} --output-on-failure --verbose
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/coverage
         COMMAND ${GCOVR_EXECUTABLE} -r ${COVERAGE_ROOT}
