@@ -353,19 +353,35 @@
        where ZXing or quirc runs on-device. ── */
     function decodeWithServer(data, w, h) {
         if (!data || !w || !h) return Promise.resolve(null);
-        return fetch('/qr_decode?w=' + w + '&h=' + h, {
+        var controller = typeof AbortController === 'function' ? new AbortController() : null;
+        var timer;
+        var timeout = new Promise(function (_, reject) {
+            timer = setTimeout(function () {
+                reject(new Error('Scan timed out — try again'));
+                if (controller) controller.abort();
+            }, 20000);
+        });
+        var upload = fetch('/qr_decode?w=' + w + '&h=' + h, {
             method: 'POST',
             headers: { 'Content-Type': 'application/octet-stream' },
+            signal: controller ? controller.signal : undefined,
             body: data
         })
             .then(function (r) {
-                if (!r.ok) return null;
+                if (r.status === 422) return null;
+                if (r.status === 415) throw new Error('QR code is not a Relic share');
+                if (r.status === 503) throw new Error('Not enough device memory — try again');
+                if (r.status === 400) throw new Error('Incomplete or invalid image — try again');
+                if (!r.ok) throw new Error('Scan failed (HTTP ' + r.status + ')');
                 return r.json().then(function (j) {
                     if (j && typeof j.payload === 'string' && j.payload) return j.payload;
-                    return null;
+                    throw new Error('Invalid scan response');
                 });
+            }, function () {
+                throw new Error('Upload interrupted — check Wi-Fi');
             })
-            .catch(function () { return null; });
+            .finally(function () { clearTimeout(timer); });
+        return Promise.race([upload, timeout]);
     }
 
     /* ── Local decode: WASM ZXing (demo) or jsQR (classic ESP32). ── */
@@ -541,7 +557,7 @@
             decodeFromImg(img).then(function (text) {
                 if (text) { fillShareFromQR(text); }
                 else { showToast('No QR code found — try a clearer photo'); }
-            });
+            }).catch(function (err) { showToast(err.message); });
         };
         img.onerror = function () {
             URL.revokeObjectURL(url);

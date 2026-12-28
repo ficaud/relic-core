@@ -36,6 +36,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 // ===========================================================================
 // Zephyr logging module registration
@@ -480,17 +481,61 @@ exit:
 }
 
 #if defined(CONFIG_RELIC_QR_DECODE_SERVER)
+/* Only inspect complete header lines, never the binary image after the blank line. */
+static long qr_content_length(const char *raw)
+{
+    const char *line = strstr(raw, "\r\n");
+    long length = -1;
+    while (line != NULL)
+    {
+        line += 2;
+        const char *end = strstr(line, "\r\n");
+        if (end == NULL || end == line)
+        {
+            return end ? length : -1;
+        }
+        if (strncasecmp(line, "Transfer-Encoding:", 18) == 0)
+        {
+            return -1;
+        }
+        if (strncasecmp(line, "Content-Length:", 15) == 0)
+        {
+            const char *value = line + 15;
+            value += strspn(value, " \t");
+            if (length >= 0 || !isdigit((unsigned char)*value))
+            {
+                return -1;
+            }
+            char *tail;
+            errno = 0;
+            length = strtol(value, &tail, 10);
+            if (errno || tail + strspn(tail, " \t") != end)
+            {
+                return -1;
+            }
+        }
+        line = end;
+    }
+    return -1;
+}
+
 const char *handler_qr_decode_stream(const struct http_request *req, const char *raw, int client_fd)
 {
     const char *ret = http_responses_list[HTTP_RESPONSE_BAD_REQUEST];
     char w_buf[8];
     char h_buf[8];
 
+    if (strcmp(req->method, "POST") != 0)
+    {
+        return http_responses_list[HTTP_RESPONSE_METHOD_NOT_ALLOWED];
+    }
+
     /* Image dimensions come from the query string. */
     if (get_query_param(req->query, "w", w_buf, sizeof(w_buf)) != 0 ||
-        get_query_param(req->query, "h", h_buf, sizeof(h_buf)) != 0)
+        get_query_param(req->query, "h", h_buf, sizeof(h_buf)) != 0 || w_buf[strspn(w_buf, "0123456789")] ||
+        h_buf[strspn(h_buf, "0123456789")])
     {
-        LOG_WRN("QR decode: missing w/h");
+        LOG_WRN("QR decode: missing or malformed w/h");
         goto exit;
     }
 
@@ -502,36 +547,23 @@ const char *handler_qr_decode_stream(const struct http_request *req, const char 
         goto exit;
     }
 
-    LOG_INF("QR decode: request %ldx%ld", w, h);
-
-    /* Content-Length tells us how many body bytes to expect. */
-    const char *cl = strstr(raw, "Content-Length:");
-    if (cl == NULL)
-    {
-        LOG_WRN("QR decode: missing Content-Length");
-        goto exit;
-    }
-    cl += strlen("Content-Length:");
-    while (*cl == ' ' || *cl == '\t')
-    {
-        cl++;
-    }
-    long content_len = strtol(cl, NULL, 10);
+    long content_len = qr_content_length(raw);
     size_t pixels = (size_t)w * (size_t)h;
-    if (content_len <= 0 || (size_t)content_len > pixels)
+    if (content_len <= 0 || (size_t)content_len != pixels || req->body_len > pixels)
     {
-        ret = http_responses_list[HTTP_RESPONSE_PAYLOAD_TOO_LARGE];
-        LOG_WRN("QR decode: body too large (%ld bytes for %zu pixels)", content_len, pixels);
+        if (content_len > (long)pixels || req->body_len > pixels)
+        {
+            ret = http_responses_list[HTTP_RESPONSE_PAYLOAD_TOO_LARGE];
+        }
+        LOG_WRN("QR decode: invalid length (%ld bytes for %zu pixels)", content_len, pixels);
         goto exit;
     }
-
-    LOG_INF("QR decode: body %ld bytes (%zu pixels)", content_len, pixels);
 
     /* Allocate the decoder context and stream the body straight into its image buffer. */
     struct qr_decode_ctx *ctx = qr_decode_begin((int)w, (int)h, QR_DECODE_BPP_GRAY);
     if (ctx == NULL)
     {
-        ret = http_responses_list[HTTP_RESPONSE_INTERNAL_SERVER_ERROR];
+        ret = http_responses_list[HTTP_RESPONSE_SERVICE_UNAVAILABLE];
         LOG_ERR("QR decode: out of memory allocating %lux%lu image", (unsigned long)w, (unsigned long)h);
         goto exit;
     }
@@ -550,26 +582,24 @@ const char *handler_qr_decode_stream(const struct http_request *req, const char 
     /* Body bytes that already arrived with the headers. */
     if (req->body != NULL && req->body_len > 0)
     {
-        size_t n = req->body_len;
-        if (n > (size_t)content_len)
-        {
-            n = (size_t)content_len;
-        }
-        memcpy(img, req->body, n);
-        written = n;
+        memcpy(img, req->body, req->body_len);
+        written = req->body_len;
     }
 
     /* Bound the body read: if the upload stalls or the client aborts, return
      * instead of blocking the single-threaded HTTP server forever. Requires
      * CONFIG_NET_CONTEXT_RCVTIMEO=y or SO_RCVTIMEO is silently ignored. */
-    struct timeval tv = {
+    struct zsock_timeval tv = {
         .tv_sec = 10,
         .tv_usec = 0,
     };
-    zsock_setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    if (zsock_setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) < 0)
+    {
+        qr_decode_destroy(ctx);
+        return http_responses_list[HTTP_RESPONSE_INTERNAL_SERVER_ERROR];
+    }
 
     /* Read the remainder of the body directly into the image buffer. */
-    LOG_INF("QR decode: reading body...");
     while (written < (size_t)content_len)
     {
         int n = zsock_recv(client_fd, img + written, (size_t)content_len - written, 0);
@@ -580,11 +610,11 @@ const char *handler_qr_decode_stream(const struct http_request *req, const char 
         written += (size_t)n;
     }
 
-    LOG_INF("QR decode: read %lu/%ld bytes", (unsigned long)written, content_len);
-
-    if (written < (size_t)content_len)
+    if (written != pixels)
     {
         LOG_WRN("QR decode: incomplete body (%lu/%ld bytes)", (unsigned long)written, content_len);
+        qr_decode_destroy(ctx);
+        goto exit;
     }
 
     /* Finish the decode. */
@@ -598,18 +628,15 @@ const char *handler_qr_decode_stream(const struct http_request *req, const char 
     if (dec < 0)
     {
         ret = http_responses_list[HTTP_RESPONSE_UNPROCESSABLE_ENTITY];
-        LOG_INF("QR decode: no QR code found in %lu bytes (%d grid(s))", (unsigned long)written, grids);
         goto exit;
     }
-
-    LOG_INF("QR decode: ok, %d bytes payload", dec);
 
     /* The QR payload is a share in "x:base32..." form. Convert it back to
      * "x:hex..." so the front-end keeps consuming hex shares. */
     static char share_hex[QR_DECODE_MAX_PAYLOAD];
     if (share_from_base32(out, (size_t)dec, share_hex, sizeof(share_hex)) != 0)
     {
-        ret = http_responses_list[HTTP_RESPONSE_UNPROCESSABLE_ENTITY];
+        ret = http_responses_list[HTTP_RESPONSE_UNSUPPORTED_MEDIA_TYPE];
         LOG_WRN("QR decode: payload is not a base32 share");
         goto exit;
     }

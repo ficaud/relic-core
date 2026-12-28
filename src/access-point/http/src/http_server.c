@@ -84,6 +84,25 @@ int http_server_stop(void)
 // ===========================================================================
 // Static function definition
 // ===========================================================================
+static int set_client_timeouts(int fd)
+{
+    const struct zsock_timeval timeout = {.tv_sec = 5};
+#if defined(CONFIG_NET_CONTEXT_RCVTIMEO)
+    if (zsock_setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0)
+    {
+        return -1;
+    }
+#endif
+#if defined(CONFIG_NET_CONTEXT_SNDTIMEO)
+    if (zsock_setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) < 0)
+    {
+        return -1;
+    }
+#endif
+    (void)timeout;
+    return 0;
+}
+
 static void http_thread_fn(void *arg1, void *arg2, void *arg3)
 {
     int server_fd, client_fd;
@@ -121,7 +140,12 @@ static void http_thread_fn(void *arg1, void *arg2, void *arg3)
 
     while (1)
     {
+#if defined(CONFIG_RELIC_QR_DECODE_PSRAM)
+        /* Three 256-byte hex shares need 1536 bytes before browser headers. */
+        static char rx_buf[3072];
+#else
         char rx_buf[HTTP_RX_BUF_SIZE];
+#endif
         struct http_request req;
         const char *response;
 
@@ -129,6 +153,13 @@ static void http_thread_fn(void *arg1, void *arg2, void *arg3)
         if (client_fd < 0)
         {
             LOG_ERR("accept failed (%d)", errno);
+            continue;
+        }
+
+        if (set_client_timeouts(client_fd) < 0)
+        {
+            LOG_ERR("HTTP timeout setup failed (%d)", errno);
+            zsock_close(client_fd);
             continue;
         }
 
@@ -145,7 +176,7 @@ static void http_thread_fn(void *arg1, void *arg2, void *arg3)
                 break;
         }
 
-        if (total > 0)
+        if (total > 0 && strstr(rx_buf, "\r\n\r\n"))
         {
             /* Parse + dispatch */
             if (router_parse(&req, rx_buf, total) == 0)
@@ -184,7 +215,7 @@ static void http_thread_fn(void *arg1, void *arg2, void *arg3)
         while (remaining > 0)
         {
             int sent = zsock_send(client_fd, ptr, remaining, 0);
-            if (sent < 0)
+            if (sent <= 0)
             {
                 break;
             }
@@ -239,16 +270,26 @@ static void tls_thread_fn(void *arg1, void *arg2, void *arg3)
             continue;
         }
 
+        if (set_client_timeouts(client_fd) < 0)
+        {
+            zsock_close(client_fd);
+            continue;
+        }
+
         /* Discard TLS ClientHello, reply with full captive portal page */
         char discard[256];
-        zsock_recv(client_fd, discard, sizeof(discard), 0);
+        if (zsock_recv(client_fd, discard, sizeof(discard), 0) <= 0)
+        {
+            zsock_close(client_fd);
+            continue;
+        }
 
         const char *ptr = PAGE_CAPTIVE;
         int remaining = strlen(PAGE_CAPTIVE);
         while (remaining > 0)
         {
             int sent = zsock_send(client_fd, ptr, remaining, 0);
-            if (sent < 0)
+            if (sent <= 0)
             {
                 break;
             }
