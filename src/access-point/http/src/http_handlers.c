@@ -17,6 +17,7 @@
 #include <zephyr/logging/log.h>
 
 #if defined(CONFIG_RELIC_QR_DECODE_SERVER)
+#include <zephyr/kernel.h>
 #include <zephyr/net/socket.h>
 #endif
 
@@ -41,7 +42,7 @@
 // ===========================================================================
 // Zephyr logging module registration
 // ===========================================================================
-LOG_MODULE_REGISTER(handlers, LOG_LEVEL_DBG);
+LOG_MODULE_REGISTER(handlers, LOG_LEVEL_INF);
 
 // ===========================================================================
 // Static function declarations
@@ -521,6 +522,7 @@ static long qr_content_length(const char *raw)
 
 const char *handler_qr_decode_stream(const struct http_request *req, const char *raw, int client_fd)
 {
+    uint32_t start = k_uptime_get_32();
     const char *ret = http_responses_list[HTTP_RESPONSE_BAD_REQUEST];
     char w_buf[8];
     char h_buf[8];
@@ -620,10 +622,15 @@ const char *handler_qr_decode_stream(const struct http_request *req, const char 
     /* Finish the decode. */
     static char out[QR_DECODE_MAX_PAYLOAD];
     int grids = 0;
-    LOG_INF("QR decode: decoding...");
+    uint32_t received = k_uptime_get_32();
     int dec = qr_decode_commit(ctx, out, sizeof(out), &grids);
     qr_decode_destroy(ctx);
-    LOG_INF("QR decode: decode returned %d (%d grid(s) found)", dec, grids);
+    LOG_INF("QR %ldx%ld: receive %u ms, decode %u ms, %d grid(s)",
+            w,
+            h,
+            received - start,
+            k_uptime_get_32() - received,
+            grids);
 
     if (dec < 0)
     {

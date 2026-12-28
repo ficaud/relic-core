@@ -472,7 +472,7 @@
     /* ── Base32 → hex conversion (jsQR path) ──
        On boards without on-device QR decoding (classic ESP32), jsQR decodes
        the QR code and returns the raw payload "x:base32...". The other two
-       decode paths (on-device quirc, WASM quirc) already convert it back to
+       decode paths (on-device and WASM ZXing) already convert it back to
        "x:hex..."; do the same here in pure JS so /reconstruct keeps
        consuming hex shares. ── */
     function shareFromBase32(text) {
@@ -568,7 +568,7 @@
 
     /* ── File / gallery decode ──
         Decode on the device (/qr_decode) when available (ESP32-S3), otherwise
-        decode locally (WASM quirc demo / jsQR on the classic ESP32). ── */
+        decode locally (WASM ZXing demo / jsQR on the classic ESP32). ── */
     function decodeFromImg(img) {
         var iw = img.naturalWidth, ih = img.naturalHeight;
         if (!iw || !ih) return Promise.resolve(null);
